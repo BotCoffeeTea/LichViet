@@ -107,15 +107,29 @@ object EventRules {
             specialDays(date).map { Occurrence(date, it) }
     }
 
+    fun isNewYearsEve(date: LocalDate): Boolean {
+        val next = LunarCalendar.solarToLunar(date.plusDays(1))
+        return next.day == 1 && next.month == 1 && !next.leap
+    }
+
     /** Những lời nhắc phải gửi trong ngày [date]. */
-    fun remindersOn(date: LocalDate, events: List<CalendarEvent>, moonDays: Boolean): List<Reminder> {
+    fun remindersOn(
+        date: LocalDate,
+        events: List<CalendarEvent>,
+        moonDays: Boolean,
+        newYearsEve: Boolean = false,
+    ): List<Reminder> {
         val fromEvents = events.flatMap { e ->
             e.reminders.sorted().mapNotNull { before ->
                 val target = date.plusDays(before.toLong())
                 if (occursOn(e, target)) Reminder(Occurrence(target, e.title, e.id), before) else null
             }
         }
-        if (!moonDays || date.year !in LunarCalendar.SUPPORTED_YEARS) return fromEvents
+        if (date.year !in LunarCalendar.SUPPORTED_YEARS) return fromEvents
+        if (newYearsEve && isNewYearsEve(date)) {
+            return fromEvents + Reminder(Occurrence(date, "Tối nay là giao thừa"), 0)
+        }
+        if (!moonDays) return fromEvents
         val lunar = LunarCalendar.solarToLunar(date)
         val moon = when (lunar.day) {
             1 -> "Hôm nay mùng 1"

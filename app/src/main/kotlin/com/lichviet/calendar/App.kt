@@ -44,6 +44,7 @@ val VN_ZONE: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
 private val TABS = listOf(
     "Hôm nay" to R.drawable.ic_today,
     "Lịch" to R.drawable.ic_month,
+    "Thời tiết" to R.drawable.ic_weather,
     "Sự kiện" to R.drawable.ic_events,
     "Cài đặt" to R.drawable.ic_settings,
 )
@@ -76,6 +77,8 @@ fun LichVietApp() {
     val selected = picked?.let(LocalDate::ofEpochDay) ?: today
     val select: (LocalDate) -> Unit = { picked = if (it == today) null else it.toEpochDay() }
 
+    var prayers by rememberSaveable { mutableStateOf(false) }
+
     var explainPermission by rememberSaveable { mutableStateOf(false) }
     val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         appScope.launch { Reminders.reschedule(context.applicationContext) }
@@ -93,7 +96,9 @@ fun LichVietApp() {
         val id = editing
         // Chờ dữ liệu nạp xong mới mở sự kiện cũ, tránh ghi đè bằng form trống.
         val current = events.firstOrNull { it.id == id }
-        if (id != null && (id == 0L || current != null)) {
+        if (prayers) {
+            PrayerScreen(selected, settings) { prayers = false }
+        } else if (id != null && (id == 0L || current != null)) {
             EventEditor(
                 initial = current ?: newEvent(selected),
                 onClose = { editing = null },
@@ -131,9 +136,13 @@ fun LichVietApp() {
             ) { padding ->
                 Box(Modifier.padding(padding)) {
                     when (tab) {
-                        0 -> TodayScreen(selected, today, events, select, { editing = it })
+                        0 -> TodayScreen(
+                            selected, today, events, settings.lunarBirthYear, select, { editing = it },
+                            onWeather = { tab = 2 }, onPrayers = { prayers = true },
+                        )
                         1 -> CalendarScreen(selected, today, events, settings.sundayFirst, select, { editing = it })
-                        2 -> EventsScreen(events, today) { editing = it }
+                        2 -> WeatherScreen()
+                        3 -> EventsScreen(events, today) { editing = it }
                         else -> SettingsScreen(settings) { needs ->
                             changed()
                             if (needs) needPermission()

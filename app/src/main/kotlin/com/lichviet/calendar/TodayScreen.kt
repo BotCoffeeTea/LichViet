@@ -25,12 +25,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.lichviet.calendar.astrology.Astrology
 import com.lichviet.calendar.events.CalendarEvent
 import com.lichviet.calendar.events.EventRules
+import com.lichviet.calendar.lunar.BRANCHES
 import com.lichviet.calendar.lunar.ChineseHour
 import com.lichviet.calendar.lunar.LunarCalendar
 import com.lichviet.calendar.lunar.Traditions
@@ -42,8 +45,11 @@ fun TodayScreen(
     date: LocalDate,
     today: LocalDate,
     events: List<CalendarEvent>,
+    birthYear: Int?,
     onSelect: (LocalDate) -> Unit,
     onEdit: (Long) -> Unit,
+    onWeather: () -> Unit,
+    onPrayers: () -> Unit,
 ) {
     val lunar = LunarCalendar.solarToLunar(date)
     val current by rememberUpdatedState(date)
@@ -104,6 +110,8 @@ fun TodayScreen(
             TextButton({ onSelect(date.plusDays(1).clamped()) }) { Text("Sau ›") }
         }
 
+        if (date == today) WeatherSummary(onWeather)
+
         InfoCard("Can Chi và tiết khí") {
             Row(Modifier.fillMaxWidth()) {
                 Fact("Ngày", "${Traditions.dayGanzhi(date)}", Modifier.weight(1f))
@@ -112,6 +120,13 @@ fun TodayScreen(
             Row(Modifier.fillMaxWidth()) {
                 Fact("Năm", "${Traditions.yearGanzhi(lunar.year)}", Modifier.weight(1f))
                 Fact("Tiết khí", Traditions.solarTerm(date), Modifier.weight(1f))
+            }
+            val dayGz = Traditions.dayGanzhi(date)
+            Text("Tuổi hợp ngày: ${Astrology.compatibleWithDay(dayGz).joinToString { BRANCHES[it] }}")
+            Text("Tuổi xung ngày: ${BRANCHES[Astrology.xung(dayGz.branch)]}")
+            birthYear?.let {
+                val relation = Astrology.relation(Traditions.yearGanzhi(it).branch, dayGz.branch)
+                Text("Với tuổi của bạn: ${relation.label}", fontWeight = FontWeight.Bold)
             }
         }
 
@@ -136,6 +151,28 @@ fun TodayScreen(
             upcoming.forEach { item -> OccurrenceRow(item, today, item.eventId?.let { id -> { onEdit(id) } }) }
             TextButton({ onEdit(0) }) { Text("+ Thêm sự kiện") }
         }
+
+        InfoCard("Văn khấn") {
+            TextButton(onPrayers, Modifier.testTag("openPrayers")) { Text("Xem các bài văn khấn ›") }
+        }
+    }
+}
+
+/** Chỉ hiện số liệu đã tải trong vòng 3 giờ; cũ hơn thì mời mở tab Thời tiết. */
+@Composable
+private fun WeatherSummary(onOpen: () -> Unit) {
+    val context = LocalContext.current
+    val store = remember { WeatherStore(context) }
+    val place = store.place
+    val fresh = System.currentTimeMillis() - store.updatedAt < 3 * 3_600_000
+    val forecast = remember { store.cached() }.takeIf { fresh }
+    InfoCard("Thời tiết") {
+        if (place != null && forecast != null) {
+            val (icon, text) = weatherText(forecast.code)
+            Text("$icon ${forecast.temp}° · $text · ${place.name}")
+            forecast.aqi?.let { Text("AQI $it · ${aqiText(it)}") }
+        }
+        TextButton(onOpen) { Text("Xem thời tiết ›") }
     }
 }
 

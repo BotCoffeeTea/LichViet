@@ -46,7 +46,7 @@ object Reminders {
             now.isAfter(today.atTime(settings.reminderHour, 0).plusHours(3))
         val first = if (skipToday) today.plusDays(1) else today
         val day = (0L..400L).asSequence().map(first::plusDays)
-            .firstOrNull { EventRules.remindersOn(it, events, settings.moonDays).isNotEmpty() }
+            .firstOrNull { EventRules.remindersOn(it, events, settings.moonDays, settings.newYearsEve).isNotEmpty() }
             ?: return@withLock
         val at = day.atTime(settings.reminderHour, 0).atZone(VN_ZONE).toInstant().toEpochMilli()
         alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, alarmIntent(context, day.toEpochDay()))
@@ -58,7 +58,7 @@ object Reminders {
         // Báo thức đến quá muộn (máy tắt lâu) thì bỏ qua thay vì nhắc sai ngày.
         if (day != LocalDate.now(VN_ZONE)) return
         val events = AppDatabase.get(context).events().all().map { it.toEvent() }
-        EventRules.remindersOn(day, events, settings.moonDays).forEach { show(context, it) }
+        EventRules.remindersOn(day, events, settings.moonDays, settings.newYearsEve).forEach { show(context, it) }
         settings.lastNotified = day.toEpochDay()
     }
 

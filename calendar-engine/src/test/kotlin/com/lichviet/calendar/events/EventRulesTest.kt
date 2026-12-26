@@ -54,6 +54,12 @@ class EventRulesTest {
         assertEquals(1, EventRules.remindersOn(solar(2027, 2, 1), emptyList(), true).size)
     }
 
+    @Test fun newYearsEve() {
+        assertTrue(EventRules.isNewYearsEve(d("2027-02-05")))
+        assertEquals(1, EventRules.remindersOn(d("2027-02-05"), emptyList(), false, true).size)
+        assertTrue(EventRules.remindersOn(d("2027-02-04"), emptyList(), false, true).isEmpty())
+    }
+
     @Test fun specialDaysDoNotDuplicateNamedFestivals() {
         assertEquals(listOf("Tết Nguyên Đán"), EventRules.specialDays(d("2026-02-17")))
         assertEquals(listOf("Mùng 1 tháng 2"), EventRules.specialDays(solar(2026, 2, 1)))

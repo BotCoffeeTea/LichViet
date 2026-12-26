@@ -63,15 +63,20 @@ fun SettingsScreen(settings: Settings, onReminderChange: (Boolean) -> Unit) {
                 Mode.entries.forEach { FilterChip(settings.mode == it, { settings.mode = it }, { Text(it.label) }) }
             }
         }
+        BirthCard(settings)
         InfoCard("Lịch") {
             Toggle("Tuần bắt đầu từ Chủ nhật", settings.sundayFirst) { settings.sundayFirst = it }
-            val tabs = listOf("Hôm nay", "Lịch", "Sự kiện")
+            val tabs = listOf("Hôm nay", "Lịch", "Thời tiết", "Sự kiện")
             Picker("Mở ứng dụng vào: ${tabs.getOrElse(settings.startTab) { tabs[0] }}", tabs) { settings.startTab = it }
             Text("Múi giờ tính lịch: Việt Nam (UTC+7)")
         }
         InfoCard("Thông báo") {
             Toggle("Nhắc mùng 1 và ngày rằm", settings.moonDays) {
                 settings.moonDays = it
+                onReminderChange(it)
+            }
+            Toggle("Nhắc ngày giao thừa", settings.newYearsEve) {
+                settings.newYearsEve = it
                 onReminderChange(it)
             }
             Picker("Giờ nhắc: ${settings.reminderHour}:00", (5..21).map { "$it:00" }) {
@@ -95,7 +100,10 @@ fun SettingsScreen(settings: Settings, onReminderChange: (Boolean) -> Unit) {
         InfoCard("Thông tin") {
             Text("Phiên bản ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
             Text("Bản ${BuildConfig.BUILD_TYPE} · ${BuildConfig.COMMIT} · ${BuildConfig.BUILD_DATE}")
-            Text("Sự kiện và cấu hình chỉ lưu trên máy này. App không gửi dữ liệu đi đâu.")
+            Text(
+                "Sự kiện, tuổi, tên và địa chỉ chỉ lưu trên máy này. Khi xem thời tiết, tọa độ làm tròn " +
+                    "(hoặc tên địa điểm bạn tìm) được gửi tới Open-Meteo.",
+            )
         }
     }
 }
