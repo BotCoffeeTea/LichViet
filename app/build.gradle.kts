@@ -8,7 +8,7 @@ plugins {
 
 android {
     namespace = "com.lichviet.calendar"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {
         applicationId = "com.lichviet.calendar"
         minSdk = 26
