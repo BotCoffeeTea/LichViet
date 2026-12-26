@@ -2,9 +2,11 @@
 
 **Chưa kiểm thử trên thiết bị thật.**
 
-Bản hiện tại không xin quyền nào, không có thông báo, không chạy nền; không dùng NDK.
+- Quyền: POST_NOTIFICATIONS (giải thích trước khi xin, từ chối vẫn dùng được), RECEIVE_BOOT_COMPLETED.
+- Không dùng exact alarm, không yêu cầu tắt tối ưu pin, không chạy service, không NDK.
+- MIUI/HyperOS có thể chặn khởi động lại lịch nhắc nếu chưa bật Autostart; mở app một lần sẽ đặt lại lịch.
 
-Khi thêm nhắc sự kiện phải xử lý: quyền POST_NOTIFICATIONS (giải thích trước, chịu được khi bị từ chối);
-exact alarm chỉ khi cần, có phương án dự phòng; khôi phục lịch sau BOOT_COMPLETED; lưu sự kiện bằng Room;
-hướng dẫn tùy chọn về pin/Autostart (khác nhau giữa MIUI và HyperOS, không hardcode đường dẫn),
-không tự yêu cầu tắt tối ưu pin.
+## Cần thử
+1. Tạo sự kiện hôm nay với giờ nhắc ngay sau giờ hiện tại, khóa máy, chờ thông báo.
+2. Khởi động lại máy trước giờ nhắc, không mở app.
+3. Vuốt đóng app khỏi đa nhiệm rồi chờ thông báo.

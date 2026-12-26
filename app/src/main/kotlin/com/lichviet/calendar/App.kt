@@ -1,67 +1,160 @@
 package com.lichviet.calendar
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
+import android.os.Build
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import com.lichviet.calendar.events.CalendarEvent
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
 
 val VN_ZONE: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
 
-private val Light = lightColorScheme(
-    primary = Color(0xFF00695C), primaryContainer = Color(0xFFB2DFDB),
-    secondaryContainer = Color(0xFFCDE9E4), tertiary = Color(0xFFB3261E),
-)
-private val Dark = darkColorScheme(
-    primary = Color(0xFF80CBC4), primaryContainer = Color(0xFF00504A),
-    secondaryContainer = Color(0xFF244B47), tertiary = Color(0xFFFFB4AB),
+private val TABS = listOf(
+    "Hôm nay" to R.drawable.ic_today,
+    "Lịch" to R.drawable.ic_month,
+    "Sự kiện" to R.drawable.ic_events,
+    "Cài đặt" to R.drawable.ic_settings,
 )
 
 @Composable
 fun LichVietApp() {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light) {
-        var tab by rememberSaveable { mutableIntStateOf(0) }
-        // null = luôn bám theo hôm nay, kể cả khi qua ngày mới.
-        var picked by rememberSaveable { mutableStateOf<Long?>(null) }
-        val today = LocalDate.now(VN_ZONE)
-        val selected = picked?.let(LocalDate::ofEpochDay) ?: today
-        val select: (LocalDate) -> Unit = { picked = if (it == today) null else it.toEpochDay() }
+    val context = LocalContext.current
+    val settings = remember { Settings(context) }
+    val dark = when (settings.mode) {
+        Mode.SYSTEM -> isSystemInDarkTheme()
+        Mode.LIGHT -> false
+        Mode.DARK -> true
+    }
+    LaunchedEffect(dark) {
+        val style = if (dark) SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+        else SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        (context as? ComponentActivity)?.enableEdgeToEdge(style, style)
+    }
 
-        Scaffold(
-            bottomBar = {
-                NavigationBar {
-                    listOf("Hôm nay" to "☀", "Lịch" to "▦").forEachIndexed { i, (label, icon) ->
-                        NavigationBarItem(
-                            selected = tab == i,
-                            onClick = { tab = i },
-                            icon = { Text(icon) },
-                            label = { Text(label) },
-                            modifier = Modifier.testTag("tab$i"),
-                        )
+    val dao = remember { AppDatabase.get(context).events() }
+    val events by remember { dao.watch().map { rows -> rows.map { it.toEvent() } } }
+        .collectAsState(initial = emptyList())
+
+    var tab by rememberSaveable { mutableIntStateOf(settings.startTab.coerceIn(TABS.indices)) }
+    // null = đóng trình sửa; 0 = sự kiện mới.
+    var editing by rememberSaveable { mutableStateOf<Long?>(null) }
+    // null = luôn bám theo hôm nay, kể cả khi qua ngày mới.
+    var picked by rememberSaveable { mutableStateOf<Long?>(null) }
+    val today = LocalDate.now(VN_ZONE)
+    val selected = picked?.let(LocalDate::ofEpochDay) ?: today
+    val select: (LocalDate) -> Unit = { picked = if (it == today) null else it.toEpochDay() }
+
+    var explainPermission by rememberSaveable { mutableStateOf(false) }
+    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        appScope.launch { Reminders.reschedule(context.applicationContext) }
+    }
+    val needPermission = {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            explainPermission = true
+        }
+    }
+    val changed = { appScope.launch { Reminders.reschedule(context.applicationContext) }; Unit }
+
+    MaterialTheme(colorScheme = scheme(ACCENTS[settings.color.coerceIn(ACCENTS.indices)].second, dark)) {
+        val id = editing
+        // Chờ dữ liệu nạp xong mới mở sự kiện cũ, tránh ghi đè bằng form trống.
+        val current = events.firstOrNull { it.id == id }
+        if (id != null && (id == 0L || current != null)) {
+            EventEditor(
+                initial = current ?: newEvent(selected),
+                onClose = { editing = null },
+                onSave = { event: CalendarEvent ->
+                    editing = null
+                    appScope.launch {
+                        dao.save(event.toRow())
+                        Reminders.reschedule(context.applicationContext)
+                    }
+                    if (event.reminders.isNotEmpty()) needPermission()
+                },
+                onDelete = {
+                    editing = null
+                    appScope.launch {
+                        dao.delete(id)
+                        Reminders.reschedule(context.applicationContext)
+                    }
+                },
+            )
+        } else {
+            Scaffold(
+                bottomBar = {
+                    NavigationBar {
+                        TABS.forEachIndexed { i, (label, icon) ->
+                            NavigationBarItem(
+                                selected = tab == i,
+                                onClick = { tab = i },
+                                icon = { Icon(painterResource(icon), contentDescription = null) },
+                                label = { Text(label) },
+                                modifier = Modifier.testTag("tab$i"),
+                            )
+                        }
+                    }
+                },
+            ) { padding ->
+                Box(Modifier.padding(padding)) {
+                    when (tab) {
+                        0 -> TodayScreen(selected, today, events, select, { editing = it })
+                        1 -> CalendarScreen(selected, today, events, settings.sundayFirst, select, { editing = it })
+                        2 -> EventsScreen(events, today) { editing = it }
+                        else -> SettingsScreen(settings) { needs ->
+                            changed()
+                            if (needs) needPermission()
+                        }
                     }
                 }
-            },
-        ) { padding ->
-            Box(Modifier.padding(padding)) {
-                if (tab == 0) TodayScreen(selected, today, select)
-                else CalendarScreen(selected, today, select)
             }
+        }
+        if (explainPermission) {
+            AlertDialog(
+                onDismissRequest = { explainPermission = false },
+                title = { Text("Cho phép thông báo?") },
+                text = { Text("Lịch Việt cần quyền thông báo để nhắc bạn đúng ngày. Sự kiện vẫn được lưu nếu bạn từ chối.") },
+                confirmButton = {
+                    TextButton({
+                        explainPermission = false
+                        if (Build.VERSION.SDK_INT >= 33) askPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }) { Text("Tiếp tục") }
+                },
+                dismissButton = { TextButton({ explainPermission = false }) { Text("Để sau") } },
+            )
         }
     }
 }

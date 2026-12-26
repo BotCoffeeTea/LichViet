@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,13 +27,22 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.lichviet.calendar.events.CalendarEvent
+import com.lichviet.calendar.events.EventRules
 import com.lichviet.calendar.lunar.LunarCalendar
 import com.lichviet.calendar.lunar.Traditions
 import java.time.LocalDate
 import java.time.YearMonth
 
 @Composable
-fun CalendarScreen(selected: LocalDate, today: LocalDate, onSelect: (LocalDate) -> Unit) {
+fun CalendarScreen(
+    selected: LocalDate,
+    today: LocalDate,
+    events: List<CalendarEvent>,
+    sundayFirst: Boolean,
+    onSelect: (LocalDate) -> Unit,
+    onEdit: (Long) -> Unit,
+) {
     val month = YearMonth.from(selected)
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp)) {
@@ -47,34 +57,57 @@ fun CalendarScreen(selected: LocalDate, today: LocalDate, onSelect: (LocalDate) 
         }
         TextButton({ onSelect(today) }) { Text("Về hôm nay") }
         Row(Modifier.fillMaxWidth()) {
-            listOf("T2", "T3", "T4", "T5", "T6", "T7", "CN").forEach {
+            val names = listOf("T2", "T3", "T4", "T5", "T6", "T7", "CN")
+            (if (sundayFirst) listOf("CN") + names.dropLast(1) else names).forEach {
                 Text(it, Modifier.weight(1f), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
             }
         }
-        val blanks = month.atDay(1).dayOfWeek.value - 1
+        val firstWeekday = month.atDay(1).dayOfWeek.value
+        val blanks = if (sundayFirst) firstWeekday % 7 else firstWeekday - 1
         val cells = List(blanks) { null } + (1..month.lengthOfMonth()).map { month.atDay(it) }
         cells.chunked(7).forEach { week ->
             Row(Modifier.fillMaxWidth()) {
                 week.forEach { date ->
                     if (date == null) Spacer(Modifier.weight(1f))
-                    else DayCell(date, date == selected, date == today, Modifier.weight(1f)) { onSelect(date) }
+                    else DayCell(
+                        date, date == selected, date == today,
+                        events.any { EventRules.occursOn(it, date) }, Modifier.weight(1f),
+                    ) { onSelect(date) }
                 }
                 repeat(7 - week.size) { Spacer(Modifier.weight(1f)) }
             }
         }
+        Text("• ngày lễ   * có sự kiện", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(8.dp))
         val lunar = LunarCalendar.solarToLunar(selected)
-        Column(Modifier.padding(8.dp)) {
-            InfoCard("${selected.dayOfMonth}/${selected.monthValue}/${selected.year}") {
+        val inMonth = remember(events, month) {
+            EventRules.upcoming(events, month.atDay(1), month.lengthOfMonth())
+        }
+        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            InfoCard(selected.full()) {
                 Text("Âm lịch ${lunar.label()} năm ${Traditions.yearGanzhi(lunar.year)}")
                 Text("Ngày ${Traditions.dayGanzhi(selected)}", color = colors.primary)
-                Traditions.holidays(selected, lunar).forEach { Text(it) }
+                EventRules.on(events, selected).forEach { item ->
+                    OccurrenceRow(item, today, item.eventId?.let { id -> { onEdit(id) } })
+                }
+                TextButton({ onEdit(0) }) { Text("+ Thêm sự kiện") }
+            }
+            InfoCard("Trong tháng") {
+                if (inMonth.isEmpty()) Text("Không có ngày đặc biệt.")
+                inMonth.forEach { item -> OccurrenceRow(item, today) { onSelect(item.date) } }
             }
         }
     }
 }
 
 @Composable
-private fun DayCell(date: LocalDate, selected: Boolean, today: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun DayCell(
+    date: LocalDate,
+    selected: Boolean,
+    today: Boolean,
+    hasEvent: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
     val lunar = LunarCalendar.solarToLunar(date)
     val colors = MaterialTheme.colorScheme
     val holiday = Traditions.holidays(date, lunar).isNotEmpty()
@@ -93,7 +126,7 @@ private fun DayCell(date: LocalDate, selected: Boolean, today: Boolean, modifier
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
-            "${date.dayOfMonth}${if (holiday) "•" else ""}",
+            "${date.dayOfMonth}${if (holiday) "•" else ""}${if (hasEvent) "*" else ""}",
             color = if (holiday || date.dayOfWeek.value == 7) colors.tertiary else colors.onSurface,
         )
         Text(
